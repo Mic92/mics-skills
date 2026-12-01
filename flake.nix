@@ -3,15 +3,12 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    treefmt-nix.url = "github:numtide/treefmt-nix";
-    treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
     {
       self,
       nixpkgs,
-      treefmt-nix,
     }:
     let
       systems = [
@@ -32,9 +29,7 @@
           }
         );
 
-      treefmtEval = eachSystem (
-        { pkgs, ... }: treefmt-nix.lib.evalModule pkgs (import ./nix/treefmt.nix { inherit pkgs; })
-      );
+      treefmt = eachSystem ({ pkgs, ... }: pkgs.treefmt.withConfig ./nix/treefmt.nix);
     in
     {
       packages = eachSystem ({ pkgs, ... }: pkgs.callPackages ./nix/packages.nix { });
@@ -44,11 +39,11 @@
         import ./nix/checks.nix {
           inherit lib;
           packages = self.packages.${system};
-          treefmtCheck = treefmtEval.${system}.config.build.check self;
+          treefmtCheck = treefmt.${system}.check self;
         }
       );
 
-      formatter = eachSystem ({ system, ... }: treefmtEval.${system}.config.build.wrapper);
+      formatter = treefmt;
 
       homeModules = import ./nix/home-modules.nix { inherit self lib; } // {
         default = import ./nix/home-manager.nix;
