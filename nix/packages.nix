@@ -19,8 +19,6 @@ in
   gmaps-cli = pyCall ../gmaps-cli { };
   kagi-search = pyCall ../kagi-search { };
   pexpect-cli = callPackage ../pexpect-cli { };
-  # agent-friendly frontend for pueue
-  queue = callPackage ../queue { };
   screenshot-cli = pyCall ../screenshot-cli { };
   tasker-cli = pyCall ../tasker-cli { inherit android-tools makeWrapper; };
   weather-cli = pyCall ../weather-cli { };

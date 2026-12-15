@@ -34,7 +34,6 @@
   gmaps-cli = { };
   kagi-search = { };
   pexpect-cli = { };
-  queue = { };
   screenshot-cli = { };
   tasker-cli = { };
   weather-cli = { };
