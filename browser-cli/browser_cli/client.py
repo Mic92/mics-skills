@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import uuid
 from typing import Any
 
 from browser_cli.browsh import is_running as browsh_is_running
@@ -28,7 +29,6 @@ class BrowserClient:
             self.socket_path = str(get_socket_path())
 
         self.firefox_path = firefox_path
-        self.message_counter = 0
 
     async def send_command(
         self,
@@ -37,8 +37,8 @@ class BrowserClient:
         tab_id: str | None = None,
     ) -> dict[str, Any]:
         """Send command to browser and wait for response."""
-        self.message_counter += 1
-        message_id = str(self.message_counter)
+        # The bridge tells concurrent CLI processes apart only by this ID.
+        message_id = uuid.uuid4().hex
 
         message: dict[str, Any] = {
             "command": command,

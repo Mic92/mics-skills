@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # envelope around each chunk.
 FILE_CHUNK_BYTES = 700_000
 
+# Longer than the extension's own 30s limits, so that its answer wins.
+RESPONSE_TIMEOUT = 35.0
+
 
 class NativeMessagingBridge:
     """Bridge between browser extension (native messaging) and CLI (Unix socket)."""
@@ -153,8 +156,9 @@ class NativeMessagingBridge:
         if msg_id and msg_id in self.pending_responses:
             # This is a response to a CLI request
             future = self.pending_responses.pop(msg_id)
-
-            future.set_result(message)
+            # A response can arrive just as the wait for it times out.
+            if not future.done():
+                future.set_result(message)
         else:
             # This is a command from the extension - shouldn't happen in our architecture
             logger.warning("Unexpected command from extension: %s", message)
@@ -330,7 +334,7 @@ class NativeMessagingBridge:
 
             # Wait for response with timeout
             try:
-                response = await asyncio.wait_for(future, timeout=30.0)
+                response = await asyncio.wait_for(future, timeout=RESPONSE_TIMEOUT)
 
                 # Special handling for screenshot command
                 command = data.get("command", "")

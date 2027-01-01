@@ -59,7 +59,10 @@ in
         extraPythonPackages = [ pkgs.python3.pkgs.pytest ];
       };
       mypy-browser-cli = mypy "browser-cli" {
-        extraPythonPackages = [ pkgs.python3.pkgs.websockets ];
+        extraPythonPackages = with pkgs.python3.pkgs; [
+          pytest
+          websockets
+        ];
       };
       mypy-context7-cli = mypy "context7-cli" { };
       mypy-screenshot-cli = mypy "screenshot-cli" {
