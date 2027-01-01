@@ -164,7 +164,9 @@ async function getTargetTab(targetTabId) {
     activeTabId = undefined;
   }
   throw new Error(
-    "No managed tab. Open one with 'browser-cli --go URL' or click the extension icon.",
+    managedTabs.size > 0
+      ? "The tab in front is not managed. Pass a tab ID from 'browser-cli --list'."
+      : "No managed tab. Open one with 'browser-cli --go URL' or click the extension icon.",
   );
 }
 
@@ -214,10 +216,44 @@ const PRIVILEGED_URL_PREFIXES = [
 ];
 
 /**
- * Navigate a managed tab to a new URL and wait for load
+ * Wait until a tab has loaded its next page
+ * @param {number} tabId
+ * @param {boolean} started - Whether the tab is already loading that page
+ * @returns {Promise<boolean>} false if the page is still loading after 30s
+ */
+function waitForLoad(tabId, started) {
+  return new Promise((resolve) => {
+    /**
+     * @param {number} updatedTabId
+     * @param {{status?: string, url?: string}} changeInfo
+     */
+    const listener = (updatedTabId, changeInfo) => {
+      if (updatedTabId !== tabId) {
+        return;
+      }
+      // A "complete" before the start comes from stopping the previous page.
+      // Fragments and error pages report a new URL, but never "loading".
+      started ||= changeInfo.status === "loading" || Boolean(changeInfo.url);
+      if (started && changeInfo.status === "complete") {
+        finish(true);
+      }
+    };
+    /** @param {boolean} loaded */
+    const finish = (loaded) => {
+      clearTimeout(timeout);
+      browser.tabs.onUpdated.removeListener(listener);
+      resolve(loaded);
+    };
+    const timeout = setTimeout(() => finish(false), 30_000);
+    browser.tabs.onUpdated.addListener(listener);
+  });
+}
+
+/**
+ * Load a URL in a managed tab, or in a new one if no tab is given
  * @param {string} url - URL to navigate to
- * @param {string} [tabId] - Tab ID (defaults to active tab)
- * @returns {Promise<{url: string, tabId: string}>}
+ * @param {string} [tabId] - Tab ID
+ * @returns {Promise<{url: string, tabId: string, loading: boolean}>}
  */
 async function navigate(url, tabId) {
   const blocked = PRIVILEGED_URL_PREFIXES.find((p) => url.startsWith(p));
@@ -227,65 +263,26 @@ async function navigate(url, tabId) {
     );
   }
 
-  let targetId = tabId;
-  if (!targetId) {
-    // Validate activeTabId before using it — it can go stale.
-    if (activeTabId && managedTabs.has(activeTabId)) {
-      targetId = activeTabId;
-    } else {
-      activeTabId = undefined;
-      // No usable tab: create one. This makes `browser-cli --go URL`
-      // work without requiring the user to first open a tab manually.
-      const created = await createNewTab(url);
-      return { url: created.url, tabId: created.tabId };
+  const shortId = tabId || (await createNewTab(url));
+  const browserTabId = await getTargetTab(shortId);
+  try {
+    const loaded = waitForLoad(browserTabId, !tabId);
+    if (tabId) {
+      await browser.tabs.update(browserTabId, { url });
     }
-  }
-
-  const managedTab = managedTabs.get(targetId);
-  if (!managedTab) {
+    const finished = await loaded;
+    // Injecting would block for as long as the server does not answer.
+    if (finished) {
+      // Fails on Firefox's own error pages and viewers.
+      await enableOnTab(browserTabId, shortId);
+    }
+    return { url, tabId: shortId, loading: !finished };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Tab ${targetId} not found. Use 'browser-cli --list' to see managed tabs.`,
+      `Could not load ${url} as a page in tab ${shortId}: ${reason}`,
     );
   }
-
-  const browserTabId = managedTab.tabId;
-
-  // Navigate the tab
-  await browser.tabs.update(browserTabId, { url });
-
-  // Wait for page to load
-  /** @type {Promise<void>} */
-  const loadPromise = new Promise((resolve) => {
-    /**
-     * @param {number} updatedTabId
-     * @param {{status?: string}} changeInfo
-     */
-    function listener(updatedTabId, changeInfo) {
-      if (updatedTabId === browserTabId && changeInfo.status === "complete") {
-        browser.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
-    }
-    browser.tabs.onUpdated.addListener(listener);
-
-    // Timeout after 30 seconds
-    setTimeout(() => {
-      browser.tabs.onUpdated.removeListener(listener);
-      resolve();
-    }, 30_000);
-  });
-
-  await loadPromise;
-
-  // Update stored URL
-  managedTab.url = url;
-
-  // Re-inject content script
-  await enableOnTab(browserTabId, targetId);
-
-  // Always include tabId so the CLI can print it even on the
-  // existing-tab path (TAB=$(browser-cli --go ...) must always work).
-  return { url, tabId: targetId };
 }
 
 /**
@@ -491,27 +488,22 @@ async function listTabs() {
 /**
  * Create a new managed tab
  * @param {string} [url]
- * @returns {Promise<{tabId: string, url: string}>}
+ * @returns {Promise<string>} Its tab ID
  */
-async function createNewTab(url) {
-  const shortId = generateTabId();
-  const tabUrl = url || "about:blank";
-  const tab = await browser.tabs.create({ url: tabUrl, active: true });
-
+async function createNewTab(url = "about:blank") {
+  const tab = await browser.tabs.create({ url, active: true });
   if (tab.id === undefined) {
     throw new Error("Failed to create tab");
   }
 
+  const shortId = generateTabId();
   managedTabs.set(shortId, {
     tabId: tab.id,
-    url: tabUrl,
+    url,
     title: tab.title || "New Tab",
   });
-
   activeTabId = shortId;
-  await enableOnTab(tab.id, shortId);
-
-  return { tabId: shortId, url: tabUrl };
+  return shortId;
 }
 
 /**

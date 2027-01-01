@@ -244,24 +244,15 @@ async def navigate_tab(
     socket: str | None,
     firefox_path: str | None = None,
 ) -> None:
-    """Navigate a tab to a URL and wait for load.
-
-    If no tab_id is given and no managed tab exists, the extension
-    creates a new tab. We print its ID so the user can target it in
-    subsequent commands.
-    """
+    """Open a URL in the given tab, or in a new one, and wait for load."""
     client = BrowserClient(socket, firefox_path=firefox_path)
     result = await client.send_command("go", {"url": url}, tab_id)
-    # The extension always returns the tab ID it acted on. Print exactly
-    # that to stdout so `TAB=$(browser-cli --go ...)` works regardless of
-    # whether a tab was created or reused; prose goes to stderr.
-    final_id = result.get("tabId") or tab_id
-    if final_id and final_id != tab_id:
-        print(f"Opened {url} in new tab {final_id}", file=sys.stderr)
-    else:
-        print(f"Navigated to {url}", file=sys.stderr)
-    if final_id:
-        print(final_id)
+    opened_id = result["tabId"]
+    target = f"tab {tab_id}" if tab_id else f"new tab {opened_id}"
+    suffix = " (still loading)" if result.get("loading") else ""
+    # Only the ID goes to stdout, so that `TAB=$(browser-cli --go ...)` works.
+    print(f"Opened {url} in {target}{suffix}", file=sys.stderr)
+    print(opened_id)
 
 
 async def list_tabs(
@@ -298,8 +289,11 @@ Examples:
   # List managed tabs
   browser-cli --list
 
-  # Open a page; tab ID on stdout, prose on stderr
+  # Open a page in a new tab; tab ID on stdout, prose on stderr
   TAB=$(browser-cli --go "https://example.com")
+
+  # Load another page in that tab
+  browser-cli $TAB --go "https://example.com/other"
 
   # Get snapshot of that tab
   browser-cli $TAB <<< 'snap()'
@@ -350,7 +344,8 @@ Available JS API:
     download(url, name)  - Download with custom filename
 
 Tab management is done via CLI flags, not JS:
-  browser-cli --go URL   - Open/navigate tab, prints tab ID
+  browser-cli --go URL   - Open URL in a new tab, prints tab ID
+  browser-cli ID --go URL - Navigate an existing tab
   browser-cli --list     - List managed tabs
         """,
     )
@@ -358,7 +353,7 @@ Tab management is done via CLI flags, not JS:
     parser.add_argument(
         "tab_id",
         nargs="?",
-        help="Tab ID to execute code in. Code is read from stdin.",
+        help="Tab ID to execute code in (read from stdin) or to navigate with --go",
     )
     parser.add_argument(
         "--list",
@@ -382,7 +377,7 @@ Tab management is done via CLI flags, not JS:
     parser.add_argument(
         "--go",
         metavar="URL",
-        help="Navigate the tab to URL and wait for load",
+        help="Open URL in a new tab, or in the given tab, and wait for load",
     )
     parser.add_argument(
         "--firefox-path",

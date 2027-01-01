@@ -6,7 +6,8 @@ description: Control Firefox browser from the command line. Use for web automati
 # Usage
 
 ```bash
-TAB=$(browser-cli --go "https://example.com")  # tab ID on stdout
+TAB=$(browser-cli --go "https://example.com")  # new tab, ID on stdout
+browser-cli $TAB --go "https://example.com/2"  # navigate that tab
 browser-cli $TAB <<< 'snap()'                  # execute JS in that tab
 browser-cli --list                             # TSV: id⇥*⇥url⇥title
 browser-cli --list --json                      # machine-readable
