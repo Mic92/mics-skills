@@ -181,21 +181,64 @@ let contentMessageCounter = 0;
  * @returns {Promise<object>}
  */
 async function sendToContentScript(command, params = {}, targetTabId) {
+  const shortId = targetTabId || activeTabId || "";
   const tabId = await getTargetTab(targetTabId);
+  const messageId = `${Date.now()}_${++contentMessageCounter}`;
 
-  return new Promise((resolve, reject) => {
-    const messageId = `${Date.now()}_${++contentMessageCounter}`;
+  /** @type {Promise<object>} */
+  const response = new Promise((resolve, reject) => {
     messageHandlers[messageId] = { resolve, reject };
-
-    browser.tabs.sendMessage(tabId, { command, params, messageId });
-
-    setTimeout(() => {
-      if (messageHandlers[messageId]) {
-        delete messageHandlers[messageId];
-        reject(new Error("Content script timeout"));
-      }
-    }, 30_000);
   });
+  const { resolve, reject } = messageHandlers[messageId];
+
+  let delivered = false;
+  const deliver = async () => {
+    while (messageHandlers[messageId]) {
+      try {
+        await browser.tabs.sendMessage(tabId, { command, params, messageId });
+        delivered = true;
+        return;
+      } catch (error) {
+        // Receipt is acknowledged before the script can end its page, so
+        // nothing ran yet and sending again is safe.
+        if (!String(error).includes("Receiving end does not exist")) {
+          throw error;
+        }
+        await enableOnTab(tabId, shortId);
+      }
+    }
+  };
+
+  /** @param {{tabId: number, frameId: number, url: string}} details */
+  const onCommitted = (details) => {
+    if (delivered && details.tabId === tabId && details.frameId === 0) {
+      resolve({
+        result: `Page navigated to ${details.url}, which ended the script. Continue with a new command.`,
+      });
+    }
+  };
+  /** @param {number} removedTabId */
+  const onRemoved = (removedTabId) => {
+    if (removedTabId === tabId) {
+      reject(new Error("Tab was closed before the script finished"));
+    }
+  };
+
+  browser.webNavigation.onCommitted.addListener(onCommitted);
+  browser.tabs.onRemoved.addListener(onRemoved);
+  const timeout = setTimeout(
+    () => reject(new Error("Content script timeout")),
+    30_000,
+  );
+  try {
+    deliver().catch((error) => reject(error));
+    return await response;
+  } finally {
+    clearTimeout(timeout);
+    browser.webNavigation.onCommitted.removeListener(onCommitted);
+    browser.tabs.onRemoved.removeListener(onRemoved);
+    delete messageHandlers[messageId];
+  }
 }
 
 // ============================================================================

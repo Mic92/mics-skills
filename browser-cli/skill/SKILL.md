@@ -57,6 +57,9 @@ read()                               // article text via Readability
 Alternative to `read()`: `curl -sL "https://r.jina.ai/$URL"` returns clean
 markdown without a browser tab — prefer for public static articles/docs.
 
+A script ends when its page is replaced, e.g. by submitting a form. Continue
+with a new command.
+
 # Snapshot Format
 
 ```
@@ -78,7 +81,10 @@ browser-cli $TAB <<< 'snap()'
 browser-cli $TAB <<'EOF'
 await type(1, "user@test.com")
 await type(2, "secret123")
-await click(3)
+await click(3)                       // loads a new page, ends the script
+EOF
+
+browser-cli $TAB <<'EOF'
 await wait("text", "Welcome")
 snap()
 EOF

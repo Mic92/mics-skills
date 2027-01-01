@@ -125,6 +125,14 @@ browser-cli/
 └── pyproject.toml
 ```
 
+### Testing
+
+The tests drive the extension in a throwaway headless Firefox:
+
+```bash
+nix-shell -p geckodriver firefox python3Packages.{pytest,selenium} --run "pytest tests"
+```
+
 ### Building
 
 For Nix users:

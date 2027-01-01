@@ -61,6 +61,7 @@ in
       mypy-browser-cli = mypy "browser-cli" {
         extraPythonPackages = with pkgs.python3.pkgs; [
           pytest
+          selenium
           websockets
         ];
       };

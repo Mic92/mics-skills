@@ -337,6 +337,9 @@ Available JS API:
     wait("text", str)    - Wait for text to appear
     wait("gone", str)    - Wait for text to disappear
 
+  A script ends when its page is replaced, e.g. by clicking a link.
+  Continue with another command.
+
   Media:
     shot()               - Screenshot (returns data URL)
     shot(path)           - Screenshot to file

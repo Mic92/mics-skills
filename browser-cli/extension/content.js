@@ -2560,6 +2560,8 @@ if (!window.__browserCliInjected) {
     }
 
     executeCommand();
-    return true;
+    // The result is sent separately. Not promising a response here makes
+    // sendMessage() resolve at once, which acknowledges the command.
+    return false;
   });
 } // End of re-injection guard
